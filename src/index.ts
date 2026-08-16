@@ -1,32 +1,32 @@
-import type { Plugin } from "@opencode-ai/plugin"
+import { tool, type Plugin } from "@opencode-ai/plugin"
 import TurndownService from "turndown"
 
 type PlaywrightModule = typeof import("playwright")
 
-type Browser = Awaited<ReturnType<PlaywrightModule["chromium"]["launch"]>>
+type Browser = Awaited<ReturnType<PlaywrightModule["chromium"]["launchPersistentContext"]>>
 type Page = Awaited<ReturnType<Browser["newPage"]>>
 
 const DEFAULT_TIMEOUT = 30_000
 const MAX_TIMEOUT = 120_000
+const PROFILE_DIR = new URL(".", import.meta.url).pathname + "browser-profile"
+const HEADLESS = true
 
-export const GoogleAISearchPlugin: Plugin = async ({ Tool, z }) => {
-  const GoogleAITool = Tool.define("google_ai_search_plus", {
+export const GoogleAISearchPlugin: Plugin = async () => {
+  const GoogleAITool = tool({
     description: "Search the web using Google's AI-powered search mode. This tool provides comprehensive, AI-enhanced search results with contextual information, summaries, and source references. Use this for any web searches, current events, factual lookups, research questions, or when you need up-to-date information beyond your knowledge cutoff. Returns structured markdown responses with sources.",
-    parameters: z
-      .object({
-        query: z.string().describe("Question or topic to submit to Google AI Mode"),
-        timeout: z
-          .number()
-          .min(5)
-          .max(120)
-          .optional()
-          .describe("Timeout in seconds (default: 30, max: 120)"),
-        followUp: z
-          .boolean()
-          .optional()
-          .describe("Treat the query as a follow-up in the same session")
-      })
-      .describe("Parameters for google_ai_search_plus"),
+    args: {
+      query: tool.schema.string().describe("Question or topic to submit to Google AI Mode"),
+      timeout: tool.schema
+        .number()
+        .min(5)
+        .max(120)
+        .optional()
+        .describe("Timeout in seconds (default: 30, max: 120)"),
+      followUp: tool.schema
+        .boolean()
+        .optional()
+        .describe("Treat the query as a follow-up in the same session"),
+    },
     async execute(params: any, ctx: any) {
       const playwright = await loadPlaywright()
       const manager = new GoogleAIModeManager(playwright)
@@ -74,24 +74,23 @@ export const GoogleAISearchPlugin: Plugin = async ({ Tool, z }) => {
   })
 
   return {
-    async ["tool.register"](_input, { register }) {
-      register(GoogleAITool)
+    tool: {
+      google_ai_search_plus: GoogleAITool,
     },
   }
 }
+
+export const server = GoogleAISearchPlugin
+export default GoogleAISearchPlugin
 
 async function loadPlaywright(): Promise<PlaywrightModule> {
   try {
     return await import("playwright")
   } catch (error) {
-    try {
-      return await import("/tmp/node_modules/playwright")
-    } catch {
-      throw new Error(
-        "google_ai_search_plus requires Playwright. Install it with: bun install playwright && bunx playwright install chromium",
-        { cause: error },
-      )
-    }
+    throw new Error(
+      "google_ai_search_plus requires Playwright. Install it in the plugin folder with: npm i playwright && npx playwright install chromium",
+      { cause: error },
+    )
   }
 }
 
@@ -121,21 +120,20 @@ class GoogleAIModeManager {
 
   private async ensureBrowserSession() {
     if (!this.browser) {
-      this.browser = await this.playwright.chromium.launch({
-        headless: true,
+      this.browser = await this.playwright.chromium.launchPersistentContext(PROFILE_DIR, {
+        headless: HEADLESS,
         args: [
           "--no-sandbox",
           "--disable-dev-shm-usage",
           "--disable-blink-features=AutomationControlled",
           "--disable-features=VizDisplayCompositor",
         ],
+        userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
       })
     }
 
     if (!this.page) {
-      this.page = await this.browser.newPage({
-        userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
-      })
+      this.page = this.browser.pages()[0] || (await this.browser.newPage())
 
       await this.page.addInitScript(() => {
         Object.defineProperty(navigator, "webdriver", {
@@ -160,6 +158,15 @@ class GoogleAIModeManager {
     await this.page.waitForTimeout(2000)
   }
 
+  private async waitForCaptchaSolve(timeout: number): Promise<boolean> {
+    if (!this.page) throw new Error("Page not initialized")
+    const waitStart = Date.now()
+    while (this.page.url().includes("/sorry/") && Date.now() - waitStart < timeout) {
+      await this.page.waitForTimeout(1500)
+    }
+    return !this.page.url().includes("/sorry/")
+  }
+
   private buildAIModeURL(query?: string): string {
     const baseURL = "https://www.google.com/search"
     const params = new URLSearchParams({
@@ -180,7 +187,10 @@ class GoogleAIModeManager {
     await this.page.goto(aiModeUrl, { waitUntil: "networkidle", timeout })
 
     if (this.page.url().includes("/sorry/")) {
-      throw new Error("Google is blocking automated access.")
+      const solvedWithin = await this.waitForCaptchaSolve(timeout)
+      if (!solvedWithin) {
+        throw new Error("Google CAPTCHA not solved in time. The browser window opened so you can solve it manually.")
+      }
     }
 
     await this.page.waitForTimeout(3000)
