@@ -23,10 +23,11 @@
   },
   "peerDependencies": {
     "@opencode-ai/plugin": "latest",
-    "playwright": "latest"
+    "playwright": "^1.62.1"
   },
   "devDependencies": {
     "@opencode-ai/plugin": "latest",
+    "@types/turndown": "^5.0.6",
     "typescript": "latest"
   }
 }

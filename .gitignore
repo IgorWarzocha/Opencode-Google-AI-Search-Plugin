@@ -36,3 +36,8 @@ coverage/
 # Temporary folders
 tmp/
 temp/
+# npm lockfile (repo uses bun)
+package-lock.json
+
+# Local browser profile (captcha cookies)
+browser-profile/

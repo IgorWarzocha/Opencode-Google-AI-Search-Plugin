@@ -1,6 +1,17 @@
 # Opencode Google AI Search Plugin
 
+> **Fork mantido** deste [projeto original](https://github.com/IgorWarzocha/Opencode-Google-AI-Search-Plugin), atualizado para as versões atuais do Opencode e corrigido contra o bloqueio automatizado do Google.
+
 An Opencode plugin that exposes a native tool (`google_ai_search_plus`) for querying Google AI Mode (aka Google SGE). It uses Playwright to load the AI panel directly and converts the full response into markdown with Turndown so the output renders just like the built-in `webfetch` tool.
+
+## Why this fork?
+
+The original plugin was built against an older Opencode plugin API and stopped working after several major changes. This fork fixes:
+
+- **Updated plugin API** — now uses the current `tool()` API and exports the plugin as `server`/default, compatible with modern Opencode.
+- **Build fixes** — adds `rootDir` to `tsconfig.json` and `@types/turndown`.
+- **Google CAPTCHA/blocking workaround** — keeps a **persistent browser profile** so Google trusts the session and you usually only need to solve the CAPTCHA once instead of being blocked forever.
+- **`playwright` pinned** to a known-good version in `peerDependencies`.
 
 ## Features
 
@@ -16,44 +27,28 @@ An Opencode plugin that exposes a native tool (`google_ai_search_plus`) for quer
 2. Install dependencies and build the plugin:
 
    ```bash
-   bun install
-   bun run build
+   npm install
+   npm run build
    ```
-
-   > Note: If you encounter TypeScript compilation errors, you may need to fix quote escaping issues in the source code.
 
    > Playwright is declared as a peer dependency. Install it (and Chromium) in the same project that will host the plugin:
    >
    > ```bash
-   > bun install
+   > npm install playwright
    > npx playwright install chromium
    > ```
-   >
-   > Note: Use `npx` instead of `bunx` if bunx is not available.
 
-3. Add the plugin to Opencode. You can either:
+3. Add the plugin to Opencode using the built file:
 
-   - Drop the built files into your project: copy the entire folder somewhere in your repo and add the relative path in `opencode.json`:
+   ```json
+   {
+     "plugin": [
+       "file:///absolute/path/to/Opencode-Google-AI-Search-Plugin/dist/index.js"
+     ]
+   }
+   ```
 
-     ```json
-     {
-       "plugin": [
-         "file:///absolute/path/to/google_ai_search/dist/index.js"
-       ]
-     }
-     ```
-
-     > Important: Use absolute paths starting with `file:///` instead of relative paths to avoid module resolution issues.
-
-   - Or publish this package to npm (e.g. `npm publish`) and reference it by name:
-
-     ```json
-     {
-       "plugin": [
-         "opencode-google-ai-search-plugin"
-       ]
-     }
-     ```
+   > Use absolute paths starting with `file:///` instead of relative paths to avoid module resolution issues.
 
 4. Restart Opencode. The new tool (`google_ai_search_plus`) will appear in the tool list.
 
@@ -75,18 +70,30 @@ Parameters:
 
 The tool returns a markdown-formatted answer plus metadata about the response, including source count and whether a comparison table was detected.
 
+## Google CAPTCHA / blocking
+
+Google throttles automated traffic and may show a CAPTCHA (`/sorry/` page). This fork handles it differently from the original:
+
+- A **persistent browser profile** is kept in the plugin folder (`browser-profile/`). Once a session is trusted (e.g. you solve the CAPTCHA once), the cookies are saved and subsequent searches run headless without being blocked.
+- The plugin still runs **headless by default** (`HEADLESS = true` in `src/index.ts`).
+
+If you start getting "CAPTCHA not solved" errors, solve it once:
+
+1. Set `HEADLESS = false` in `src/index.ts`.
+2. Rebuild (`npm run build`) and run one search — a visible browser window opens for you to complete the challenge.
+3. Once it succeeds, set `HEADLESS = true` back and rebuild.
+
+> Tip: Using a clean residential/VPS IP that Google hasn't flagged drastically reduces how often this happens.
+
 ## Notes
 
-- Google frequently throttles automated traffic. If you see timeout or “blocking” errors, wait a few minutes or reduce query frequency.
-- The plugin stores no state; each call launches (or reuses) an isolated headless Chromium session via Playwright.
 - Formatting mirrors the built-in `webfetch` tool so Opencode renders the full AI answer without summarising it.
 - You can customise the tool ID by editing `src/index.ts` before publishing.
 
 ## Development
 
-- `bun run build` compiles TypeScript to the `dist/` folder (ESM output with type declarations).
-- `bun run clean` removes the build artefacts.
-- Update the version in `package.json` before publishing to npm.
+- `npm run build` compiles TypeScript to the `dist/` folder (ESM output with type declarations).
+- `npm run clean` removes the build artefacts.
 
 ## License
 
